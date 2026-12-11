@@ -1,0 +1,6 @@
+@ThreatGuard.Api_HostAddress = http://localhost:5138
+
+GET {{ThreatGuard.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
