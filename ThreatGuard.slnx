@@ -1,5 +1,9 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/ThreatGuard.Api/ThreatGuard.Api.csproj" />
     <Project Path="src/ThreatGuard.Domain/ThreatGuard.Domain.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ThreatGuard.UnitTests/ThreatGuard.UnitTests.csproj" />
   </Folder>
 </Solution>

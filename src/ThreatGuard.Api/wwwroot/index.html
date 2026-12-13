@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ThreatGuard — IoC Scanner</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --clean: #22c55e;
+      --suspicious: #f59e0b;
+      --malicious: #ef4444;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 2rem 1rem;
+    }
+
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      margin: 0 0 0.25rem;
+      font-size: 1.75rem;
+    }
+
+    .subtitle {
+      margin: 0 0 1.5rem;
+      color: var(--muted);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.25rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .form-row {
+      display: flex;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    select, input, button {
+      font-size: 0.95rem;
+      padding: 0.6rem 0.75rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    input {
+      flex: 1;
+      min-width: 240px;
+    }
+
+    button {
+      background: var(--accent);
+      color: #0f172a;
+      border: none;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .error-banner {
+      margin-top: 0.75rem;
+      padding: 0.75rem;
+      border-radius: 6px;
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid var(--malicious);
+      color: #fecaca;
+    }
+
+    .hidden { display: none; }
+
+    .badge {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+
+    .badge-Clean { background: rgba(34, 197, 94, 0.2); color: var(--clean); }
+    .badge-Suspicious { background: rgba(245, 158, 11, 0.2); color: var(--suspicious); }
+    .badge-Malicious { background: rgba(239, 68, 68, 0.2); color: var(--malicious); }
+
+    .history-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.75rem;
+      gap: 0.75rem;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 0.6rem 0.5rem;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.9rem;
+      word-break: break-all;
+    }
+
+    th { color: var(--muted); font-weight: 600; }
+
+    .muted { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <h1>ThreatGuard</h1>
+    <p class="subtitle">Indicator of Compromise (URL / IP / SHA-256) Reputation Scanner</p>
+
+    <section class="card">
+      <form id="scan-form" class="form-row">
+        <select id="indicator-type" data-testid="indicator-type-select" aria-label="Indicator Type">
+          <option value="Url">URL</option>
+          <option value="IpAddress">IP Address</option>
+          <option value="Sha256">SHA-256</option>
+        </select>
+
+        <input
+          id="indicator-value"
+          data-testid="indicator-value-input"
+          type="text"
+          placeholder="https://example.com or 185.220.101.1"
+          aria-label="Indicator Value"
+        />
+
+        <button id="scan-submit" data-testid="scan-submit-button" type="submit">
+          Scan
+        </button>
+      </form>
+
+      <div id="error-banner" data-testid="error-banner" class="error-banner hidden" role="alert"></div>
+    </section>
+
+    <section id="latest-result" data-testid="latest-result-card" class="card hidden">
+      <h2 style="margin-top: 0; font-size: 1.15rem;">Latest Scan Result</h2>
+      <p>
+        <strong>Indicator:</strong>
+        <span id="result-indicator" data-testid="result-indicator"></span>
+      </p>
+      <p>
+        <strong>Risk Score:</strong>
+        <span id="result-score" data-testid="result-score"></span> / 100
+      </p>
+      <p>
+        <strong>Verdict:</strong>
+        <span id="result-verdict" data-testid="result-verdict" class="badge"></span>
+      </p>
+    </section>
+
+    <section class="card">
+      <div class="history-header">
+        <h2 style="margin: 0; font-size: 1.15rem;">Scan History</h2>
+        <select id="verdict-filter" data-testid="verdict-filter-select" aria-label="Filter by Verdict">
+          <option value="">All verdicts</option>
+          <option value="Clean">Clean</option>
+          <option value="Suspicious">Suspicious</option>
+          <option value="Malicious">Malicious</option>
+        </select>
+      </div>
+
+      <p id="history-empty" data-testid="history-empty" class="muted hidden">No scans recorded yet.</p>
+
+      <table id="history-table" data-testid="history-table">
+        <thead>
+          <tr>
+            <th>Type</th>
+            <th>Indicator</th>
+            <th>Score</th>
+            <th>Verdict</th>
+          </tr>
+        </thead>
+        <tbody id="history-body"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script>
+    const form = document.getElementById("scan-form");
+    const typeSelect = document.getElementById("indicator-type");
+    const valueInput = document.getElementById("indicator-value");
+    const submitButton = document.getElementById("scan-submit");
+    const errorBanner = document.getElementById("error-banner");
+    const latestCard = document.getElementById("latest-result");
+    const resultIndicator = document.getElementById("result-indicator");
+    const resultScore = document.getElementById("result-score");
+    const resultVerdict = document.getElementById("result-verdict");
+    const verdictFilter = document.getElementById("verdict-filter");
+    const historyBody = document.getElementById("history-body");
+    const historyEmpty = document.getElementById("history-empty");
+    const historyTable = document.getElementById("history-table");
+
+    function showError(message) {
+      errorBanner.textContent = message;
+      errorBanner.classList.remove("hidden");
+    }
+
+    function clearError() {
+      errorBanner.textContent = "";
+      errorBanner.classList.add("hidden");
+    }
+
+    function renderLatest(scan) {
+      resultIndicator.textContent = scan.indicatorValue;
+      resultScore.textContent = String(scan.riskScore);
+      resultVerdict.textContent = scan.verdict;
+      resultVerdict.className = `badge badge-${scan.verdict}`;
+      latestCard.classList.remove("hidden");
+    }
+
+    async function loadHistory() {
+      const verdict = verdictFilter.value;
+      const url = verdict ? `/api/scans?verdict=${encodeURIComponent(verdict)}` : "/api/scans";
+
+      const response = await fetch(url);
+      if (!response.ok) {
+        return;
+      }
+
+      const items = await response.json();
+      historyBody.innerHTML = "";
+
+      if (items.length === 0) {
+        historyEmpty.classList.remove("hidden");
+        historyTable.classList.add("hidden");
+        return;
+      }
+
+      historyEmpty.classList.add("hidden");
+      historyTable.classList.remove("hidden");
+
+      for (const item of items) {
+        const tr = document.createElement("tr");
+        tr.setAttribute("data-testid", "history-row");
+
+        const tdType = document.createElement("td");
+        tdType.textContent = item.indicatorType;
+
+        const tdValue = document.createElement("td");
+        tdValue.textContent = item.indicatorValue;
+
+        const tdScore = document.createElement("td");
+        tdScore.textContent = String(item.riskScore);
+
+        const tdVerdict = document.createElement("td");
+        const badge = document.createElement("span");
+        badge.className = `badge badge-${item.verdict}`;
+        badge.textContent = item.verdict;
+        tdVerdict.appendChild(badge);
+
+        tr.append(tdType, tdValue, tdScore, tdVerdict);
+        historyBody.appendChild(tr);
+      }
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      clearError();
+      submitButton.disabled = true;
+
+      try {
+        const response = await fetch("/api/scans", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            indicatorType: typeSelect.value,
+            value: valueInput.value
+          })
+        });
+
+        const payload = await response.json().catch(() => null);
+
+        if (!response.ok) {
+          const message = payload?.detail || payload?.title || `Request failed (${response.status})`;
+          showError(message);
+          return;
+        }
+
+        renderLatest(payload);
+        valueInput.value = "";
+        await loadHistory();
+      } catch (err) {
+        showError("Network error while contacting ThreatGuard API.");
+      } finally {
+        submitButton.disabled = false;
+      }
+    });
+
+    verdictFilter.addEventListener("change", () => {
+      loadHistory();
+    });
+
+    loadHistory();
+  </script>
+</body>
+</html>

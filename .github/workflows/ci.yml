@@ -1,0 +1,106 @@
+name: ThreatGuard CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-unit:
+    name: Build & Unit Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore dependencies
+        run: dotnet restore ThreatGuard.slnx
+
+      - name: Build solution
+        run: dotnet build ThreatGuard.slnx --configuration Release --no-restore
+
+      - name: Run Unit Tests with Coverlet Coverage & TRX
+        run: >
+          dotnet test tests/ThreatGuard.UnitTests/ThreatGuard.UnitTests.csproj
+          --configuration Release
+          --no-build
+          --logger "trx;LogFileName=unit-results.trx"
+          --collect:"XPlat Code Coverage"
+          --results-directory TestResults/unit
+
+      - name: Upload test results & coverage artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-results
+          path: TestResults/unit
+          retention-days: 7
+
+  test-summary:
+    name: Publish Test & Coverage Summary
+    runs-on: ubuntu-latest
+    needs: [ build-and-unit ]
+    if: always()
+
+    steps:
+      - name: Download unit test artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: unit-test-results
+          path: TestResults/unit
+
+      - name: Write summary to GITHUB_STEP_SUMMARY
+        run: |
+          python3 - <<'EOF'
+          import glob, xml.etree.ElementTree as ET, os
+
+          trx_files = glob.glob("TestResults/unit/**/*.trx", recursive=True)
+          cov_files = glob.glob("TestResults/unit/**/coverage.cobertura.xml", recursive=True)
+
+          total = passed = failed = 0
+          if trx_files:
+              root = ET.parse(trx_files[0]).getroot()
+              ns = {"t": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
+              counters = root.find(".//t:Counters", ns)
+              if counters is not None:
+                  total = int(counters.attrib.get("total", 0))
+                  passed = int(counters.attrib.get("passed", 0))
+                  failed = int(counters.attrib.get("failed", 0))
+
+          line_rate = branch_rate = 0.0
+          if cov_files:
+              croot = ET.parse(cov_files[0]).getroot()
+              line_rate = float(croot.attrib.get("line-rate", 0)) * 100
+              branch_rate = float(croot.attrib.get("branch-rate", 0)) * 100
+
+          summary = f"""## ThreatGuard CI Report
+
+          | Metric | Value |
+          | :--- | :--- |
+          | Unit Tests Passed | **{passed} / {total}** (Failed: {failed}) |
+          | Line Coverage | **{line_rate:.1f}%** |
+          | Branch Coverage | **{branch_rate:.1f}%** |
+          """
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("\n".join(line.strip() for line in summary.splitlines()) + "\n")
+          EOF

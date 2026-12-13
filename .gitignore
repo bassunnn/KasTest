@@ -480,3 +480,10 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# ThreatGuard local SQLite & test artifacts
+*.db
+*.db-shm
+*.db-wal
+playwright-traces/
+reports/
